@@ -1,6 +1,6 @@
 'use strict';
 const months=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
-const ids=['month','year','gross','raiseRate','actualDays','premiumDays','overtime','holiday','night','leave','taxRate','taxCredit','minimum','privateInsurance','disability','premiumRate','overtimeFactor','holidayFactor','nightRate','hoursPerDay','unionFactor','clothing','social','serviceYears','serviceUnit','otherGross','otherDeduction','transportEligible','transportRate','mealEligible','mealRate'];
+const ids=['month','year','gross','dailyGross','raiseRate','actualDays','premiumDays','overtime','holiday','night','leave','taxRate','taxCredit','minimum','privateInsurance','disability','premiumRate','overtimeFactor','holidayFactor','nightRate','hoursPerDay','unionFactor','clothing','social','serviceYears','serviceUnit','otherGross','otherDeduction','transportEligible','transportRate','mealEligible','mealRate'];
 const $=id=>document.getElementById(id),fmt=n=>new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'}).format(n),round=n=>Math.round((n+Number.EPSILON)*100)/100;
 const netAmountFormat = new Intl.NumberFormat('tr-TR', {
  minimumFractionDigits: 2,
@@ -16,7 +16,7 @@ function syncPremiumDays() {
  $('premiumDays').value = $('actualDays').value;
 }
 function snapshot(){return Object.fromEntries(ids.map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value]));}
-function restore(data){data={transportRate:'80',transportEligible:'0',mealEligible:'0',mealRate:$('mealRate').defaultValue,raiseRate:'0',...data};if(data.premiumDays===undefined)data.premiumDays=data.actualDays??'0';if(data.service!==undefined && data.serviceYears===undefined){data={...data,serviceYears:String(round(Number(data.service)/26.16)),serviceUnit:'26.16'};}for(const id of ids)if(data[id]!==undefined){if($(id).type==='checkbox')$(id).checked=data[id]===true||data[id]==='true';else $(id).value=data[id];}calculate();}
+function restore(data){data={transportRate:'80',transportEligible:'0',mealEligible:'0',mealRate:$('mealRate').defaultValue,raiseRate:'0',dailyGross:'',...data};if(data.premiumDays===undefined)data.premiumDays=data.actualDays??'0';if(data.service!==undefined && data.serviceYears===undefined){data={...data,serviceYears:String(round(Number(data.service)/26.16)),serviceUnit:'26.16'};}for(const id of ids)if(data[id]!==undefined){if($(id).type==='checkbox')$(id).checked=data[id]===true||data[id]==='true';else $(id).value=data[id];}calculate();}
 // Keep option 1 for saved records that used the double-ride rate.
 const transportMultipliers = new Map([['1', 2], ['2', 1]]);
 
@@ -59,12 +59,41 @@ function showRaisedGross(gross = grossWithRaise()) {
  $('raisedGross').value = Number.isFinite(gross) ? fmt(gross) : '—';
 }
 
+const wageStorageKey = 'tse-maas-wage-settings';
+const wageFields = ['gross', 'dailyGross', 'raiseRate'];
+try {
+ const savedWages = JSON.parse(localStorage.getItem(wageStorageKey) || '{}');
+ for (const id of wageFields) {
+  if (typeof savedWages[id] === 'string') $(id).value = savedWages[id];
+ }
+} catch {
+ // Keep the form defaults if settings cannot be read.
+}
+
+$('saveWages').onclick = () => {
+ const invalid = wageFields.find(id => !$(id).checkValidity() || (id === 'gross' && !$(id).value));
+ if (invalid) {
+  $('wageStatus').textContent = 'Ücret ve zam alanlarını kontrol edin.';
+  $(invalid).focus();
+  return;
+ }
+ try {
+  const wages = Object.fromEntries(wageFields.map(id => [id, $(id).value]));
+  localStorage.setItem(wageStorageKey, JSON.stringify(wages));
+  $('wageStatus').textContent = 'Ücret ayarları bu tarayıcıya kaydedildi.';
+ } catch {
+  $('wageStatus').textContent = 'Ücret ayarları kaydedilemedi.';
+ }
+};
+
 function calculate(){
  showMealPreview();
  const gross=grossWithRaise(),hrs=num('hoursPerDay');
  showRaisedGross(gross);
- if(hrs<=0||!Number.isFinite(gross)){showTransportPreview();$('result').hidden=true;$('save').disabled=true;$('net').textContent='Hatalı giriş';$('status').textContent='Günlük çalışma saati pozitif, brüt ücret ve zam oranı sıfır veya daha fazla olmalı';return;}
- const day=gross/payDays;
+ const day = $('dailyGross').value === ''
+  ? gross / payDays
+  : num('dailyGross') * (1 + num('raiseRate') / 100);
+ if(hrs<=0||!Number.isFinite(gross)||!Number.isFinite(day)||day<0||$('dailyGross').validity.badInput){showTransportPreview();$('result').hidden=true;$('save').disabled=true;$('net').textContent='Hatalı giriş';$('status').textContent='Günlük çalışma saati pozitif, brüt ücretler ve zam oranı sıfır veya daha fazla olmalı';return;}
  const overtime=round(num('overtime')*day*num('overtimeFactor'));
  const holiday=round(num('holiday')*day*num('holidayFactor'));
  const night=round(num('night')*day/hrs*num('nightRate')/100);
