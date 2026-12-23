@@ -1,6 +1,6 @@
 'use strict';
 const months=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
-const ids=['month','year','gross','dailyGross','raiseRate','actualDays','premiumDays','overtime','holiday','night','leave','taxRate','taxCredit','minimum','privateInsurance','disability','premiumRate','overtimeFactor','holidayFactor','nightRate','hoursPerDay','unionFactor','clothing','social','serviceYears','serviceUnit','otherGross','otherDeduction','transportEligible','transportRate','mealEligible','mealRate'];
+const ids=['month','year','gross','dailyGross','raiseRate','actualDays','premiumDays','overtime','holiday','night','leave','taxRate','taxCredit','taxMode','previousTaxBase','minimum','privateInsurance','disability','premiumRate','overtimeFactor','holidayFactor','nightRate','hoursPerDay','unionFactor','clothing','social','serviceYears','serviceUnit','otherGross','otherDeduction','transportEligible','transportRate','mealEligible','mealRate'];
 const $=id=>document.getElementById(id),fmt=n=>new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'}).format(n),round=n=>Math.round((n+Number.EPSILON)*100)/100;
 const netAmountFormat = new Intl.NumberFormat('tr-TR', {
  minimumFractionDigits: 2,
@@ -10,13 +10,26 @@ const formatNet = amount => netAmountFormat.format(amount) + '₺';
 
 $('month').innerHTML=months.map((m,i)=>`<option value="${i}" ${i===new Date().getMonth()?'selected':''}>${m}</option>`).join('');
 $('year').value=new Date().getFullYear();
+const bundledTaxRules = {
+  2026: { minimum: 33030, employeePremiumRate: 0.15, stampRate: 0.00759,
+    brackets: [[190000, 0.15], [400000, 0.20], [1500000, 0.27], [5300000, 0.35], [null, 0.40]] },
+  2027: { minimum: 42966, employeePremiumRate: 0.15, stampRate: 0.00759, brackets: null }
+};
+let currentTaxRules = bundledTaxRules;
+const minimumByYear = { 2026: '33030', 2027: '42966' };
+function updateMinimumForYear() {
+ const minimum = currentTaxRules[$('year').value]?.minimum;
+ if (minimum !== undefined) $('minimum').value = String(minimum);
+}
+updateMinimumForYear();
+
 const num=id=>Number($(id).value)||0;
 const payDays = 30;
 function syncPremiumDays() {
  $('premiumDays').value = $('actualDays').value;
 }
 function snapshot(){return Object.fromEntries(ids.map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value]));}
-function restore(data){data={transportRate:'80',transportEligible:'0',mealEligible:'0',mealRate:$('mealRate').defaultValue,raiseRate:'0',dailyGross:'',...data};if(data.premiumDays===undefined)data.premiumDays=data.actualDays??'0';if(data.service!==undefined && data.serviceYears===undefined){data={...data,serviceYears:String(round(Number(data.service)/26.16)),serviceUnit:'26.16'};}for(const id of ids)if(data[id]!==undefined){if($(id).type==='checkbox')$(id).checked=data[id]===true||data[id]==='true';else $(id).value=data[id];}calculate();}
+function restore(data){data={taxMode:'manual',previousTaxBase:'',minimum:minimumByYear[data.year],transportRate:'80',transportEligible:'0',mealEligible:'0',mealRate:$('mealRate').defaultValue,raiseRate:'0',dailyGross:'',...data};if(data.premiumDays===undefined)data.premiumDays=data.actualDays??'0';if(data.service!==undefined && data.serviceYears===undefined){data={...data,serviceYears:String(round(Number(data.service)/26.16)),serviceUnit:'26.16'};}for(const id of ids)if(data[id]!==undefined){if($(id).type==='checkbox')$(id).checked=data[id]===true||data[id]==='true';else $(id).value=data[id];}calculate();}
 // Keep option 1 for saved records that used the double-ride rate.
 const transportMultipliers = new Map([['1', 2], ['2', 1]]);
 
@@ -86,6 +99,84 @@ $('saveWages').onclick = () => {
  }
 };
 
+function taxAt(base, brackets) {
+ let lower = 0;
+ let tax = 0;
+ for (const [upper, rate] of brackets) {
+  const limit = upper ?? Infinity;
+  tax += Math.max(0, Math.min(base, limit) - lower) * rate;
+  if (base <= limit) break;
+  lower = limit;
+ }
+ return round(tax);
+}
+
+function calculateTaxes(taxBase, employeeGross) {
+ const rule = currentTaxRules[$('year').value];
+ const automatic = $('taxMode').value === 'auto';
+ $('taxRate').readOnly = $('taxCredit').readOnly = $('minimum').readOnly = automatic;
+ if (!automatic) {
+  $('taxStatus').textContent = '';
+  return {
+   incomeTax: Math.max(0, round(taxBase * num('taxRate') / 100 - num('taxCredit'))),
+   stamp: round(Math.max(0, employeeGross - num('minimum')) * .00759),
+  };
+ }
+ if (rule) $('minimum').value = String(rule.minimum);
+ if (!rule?.brackets) {
+  $('taxStatus').textContent = 'Bu yıl için doğrulanmış vergi tarifesi bekleniyor. Elle giriş seçeneğini kullanabilirsin.';
+  return;
+ }
+ const month = num('month');
+ const previousInput = $('previousTaxBase');
+ const before = num('previousTaxBase');
+ if (previousInput.validity.badInput || before < 0 || (month > 0 && previousInput.value === '')) {
+  $('taxStatus').textContent = 'Önceki aylardan devreden kümülatif vergi matrahını gir.';
+  return;
+ }
+ const minimumBase = round(rule.minimum * (1 - rule.employeePremiumRate));
+ const exemption = round(taxAt(minimumBase * (month + 1), rule.brackets) - taxAt(minimumBase * month, rule.brackets));
+ const monthlyTax = round(taxAt(before + Math.max(0, taxBase), rule.brackets) - taxAt(before, rule.brackets));
+ const appliedExemption = Math.min(monthlyTax, exemption);
+ $('taxCredit').value = appliedExemption.toFixed(2);
+ $('taxRate').value = taxBase > 0 ? (monthlyTax / taxBase * 100).toFixed(2) : '0';
+ $('taxStatus').textContent = 'Oran alanında istisna öncesi efektif vergi oranı gösterilir.';
+ return {
+  incomeTax: round(monthlyTax - appliedExemption),
+  stamp: round(Math.max(0, employeeGross - rule.minimum) * rule.stampRate),
+ };
+}
+
+function validTaxRule(rule) {
+ if (!rule || !Number.isFinite(rule.minimum) || rule.minimum <= 0 ||
+  ![rule.employeePremiumRate, rule.stampRate].every(rate => Number.isFinite(rate) && rate >= 0 && rate <= 1)) return false;
+ if (rule.brackets === null) return true;
+ if (!Array.isArray(rule.brackets) || !rule.brackets.length) return false;
+ let lower = 0;
+ return rule.brackets.every((pair, i) => {
+  if (!Array.isArray(pair) || pair.length !== 2) return false;
+  const [upper, rate] = pair;
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1) return false;
+  if (i === rule.brackets.length - 1) return upper === null;
+  if (!Number.isFinite(upper) || upper <= lower) return false;
+  lower = upper;
+  return true;
+ });
+}
+
+async function refreshTaxRules() {
+ try {
+  const response = await fetch('https://zam.emrahgunay.site/api/payroll-tax', {cache:'no-store'});
+  if (!response.ok) return;
+  const data = await response.json();
+  const years = Object.entries(data.years ?? {}).filter(([year, rule]) => /^\d{4}$/.test(year) && validTaxRule(rule));
+  currentTaxRules = {...bundledTaxRules, ...Object.fromEntries(years)};
+  if ($('taxMode').value === 'auto') calculate();
+ } catch {
+  // Keep the bundled verified values available offline.
+ }
+}
+
 function calculate(){
  showMealPreview();
  const gross=grossWithRaise(),hrs=num('hoursPerDay');
@@ -104,8 +195,15 @@ function calculate(){
  const sgkBase=round(Math.max(0,employeeGross));
  const insurance=round(sgkBase*.09),gss=round(sgkBase*.05),unemployment=round(sgkBase*.01),union=round(day*num('unionFactor'));
  const taxBase=round(employeeGross-insurance-gss-unemployment-union-num('privateInsurance')-num('disability'));
- const incomeTax=Math.max(0,round(taxBase*num('taxRate')/100-num('taxCredit')));
- const stamp=round(Math.max(0,employeeGross-num('minimum'))*.00759);
+ const taxes = calculateTaxes(taxBase, employeeGross);
+ if (!taxes) {
+  $('net').textContent = formatNet(0);
+  $('result').hidden = true;
+  $('save').disabled = true;
+  $('status').textContent = 'Vergi hesabı için gerekli bilgiler eksik.';
+  return;
+ }
+ const {incomeTax, stamp} = taxes;
  const deductions=round(insurance+gss+unemployment+union+incomeTax+stamp+num('otherDeduction'));
  const transportNet = calculateTransportNet();
  const mealNet = calculateMealNet();
@@ -134,20 +232,14 @@ $('print').onclick=()=>{
   if(!w){window.print();return;}
   w.document.open();w.document.write(printable);w.document.close();w.focus();
 };
-for(const id of ids)$(id).addEventListener('change',()=>{$('net').textContent=formatNet(0); $('status').textContent='Değerler değişti. Yeniden hesaplamak için butona basın'; $('result').hidden=true; $('save').disabled=true; $('period').textContent=periodLabel(); });
-$('period').textContent=periodLabel();showSaved();
-$('transportRate').addEventListener('input', showTransportPreview);
+$('year').addEventListener('input', updateMinimumForYear);
 $('actualDays').addEventListener('input', syncPremiumDays);
-$('actualDays').addEventListener('input', showTransportPreview);
-$('transportEligible').addEventListener('change', showTransportPreview);
-showTransportPreview();
-$('actualDays').addEventListener('input', showMealPreview);
-$('mealRate').addEventListener('input', showMealPreview);
-$('mealEligible').addEventListener('change', showMealPreview);
-showMealPreview();
-$('gross').addEventListener('input', () => showRaisedGross());
-$('raiseRate').addEventListener('input', () => showRaisedGross());
-showRaisedGross();
+for (const id of ids) {
+ $(id).addEventListener('input', calculate);
+}
+showSaved();
+calculate();
+refreshTaxRules();
 
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 
@@ -160,6 +252,7 @@ for (const field of document.querySelectorAll('input[type="number"]')) {
   field.addEventListener('blur', () => {
     if (clearedZero && field.value === '' && !field.validity.badInput) {
       field.value = '0';
+      field.dispatchEvent(new Event('input'));
     }
     clearedZero = false;
   });
