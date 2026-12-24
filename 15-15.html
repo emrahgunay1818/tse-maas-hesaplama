@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15+15 Günlük Maaş Hesaplama</title>
+<style>
+:root{color-scheme:light;--ink:#23242b;--red:#9e1735;--muted:#444754;--border:#d6d7df}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5f7;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:850px;margin:auto;padding:clamp(12px,4vw,24px)}
+header,section{padding:clamp(16px,4vw,26px);border-radius:18px;margin-bottom:14px}
+header{background:var(--red);color:white}
+header p{color:white;margin-bottom:0}
+section{background:#fff;border:1px solid var(--border)}
+h1,h2,p{margin:0 0 10px}
+h1{font-size:clamp(25px,5vw,36px);line-height:1.15}
+h2,summary{color:#86132d;font-size:clamp(18px,4vw,22px);font-weight:750}
+summary{cursor:pointer}
+details[open] summary{margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+button{background:#86132d;color:white;border:0;border-radius:9px;padding:10px 14px;font:inherit;font-weight:650;cursor:pointer}label{font-weight:650;min-width:0}
+input{display:block;width:100%;min-width:0;min-height:46px;margin-top:5px;border:1px solid #858792;border-radius:9px;padding:8px 10px;font:inherit;color:#202128;background:#fff}
+input::placeholder{color:#5b5e69;opacity:1}
+:focus-visible{outline:3px solid #1b55a5;outline-offset:3px}
+.hint{color:var(--muted)}
+dl{margin:0}
+dl div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--border);padding:8px 0}
+dd{margin:0;text-align:right;font-weight:700;white-space:nowrap}
+.total{color:#86132d;font-weight:750}
+.net-card{background:#86132d;border-color:#86132d;color:#fff}
+.net-card h2{color:#fff;margin-bottom:3px}
+.net-card output{display:block;font-weight:800;font-size:clamp(26px,7vw,42px);overflow-wrap:anywhere}
+@media(max-width:380px){.grid{grid-template-columns:1fr}}
+</style>
+<main>
+<header><h1>15+15 Günlük Maaş Hesaplama</h1><p>İlk 15 gün eski ücretle %27, ikinci 15 gün zamlı ücretle %15.</p></header>
+<section class="net-card" aria-label="Tahmini net maaş"><h2>Tahmini net maaş</h2><output id="net">—</output></section>
+<section><details open><summary>Ücret ve enflasyon bilgileri</summary>
+<div class="grid">
+<label>Eski günlük brüt (₺)<input id="daily" type="number" min="0" step="any" inputmode="decimal" placeholder="Örn. 2645,44"></label>
+<label>Ağustos (%)<input id="aug" type="number" min="-100" step="any" inputmode="decimal"></label>
+<label>Eylül (%)<input id="sep" type="number" min="-100" step="any" inputmode="decimal"></label>
+<label>Ekim (%)<input id="oct" type="number" min="-100" step="any" inputmode="decimal"></label>
+<label>Kasım (%)<input id="nov" type="number" min="-100" step="any" inputmode="decimal"></label>
+<label>Aralık (%)<input id="dec" type="number" min="-100" step="any" inputmode="decimal"></label>
+</div>
+<p class="hint" id="inflationStatus" role="status"></p>
+<button type="button" id="refreshInflation">TÜFE verilerini yenile</button>
+
+</details></section>
+<section><h2>İlk 15 gün · Çalışma bilgileri</h2><div class="grid"><label>Fiilî çalışma günü<input id="oldActual" type="number" min="0" max="15" step="any" inputmode="decimal" value="0"></label><label>İş primi günü<input id="oldPremium" type="number" min="0" max="15" step="any" inputmode="decimal" placeholder="Boşsa fiilî gün"></label><label>Normal mesai günü<input id="oldOvertime" type="number" min="0" step="any" inputmode="decimal" value="0"></label><label>Bayram mesaisi günü<input id="oldHoliday" type="number" min="0" step="any" inputmode="decimal" value="0"></label><label>Gece çalışması (saat)<input id="oldNight" type="number" min="0" step="any" inputmode="decimal" value="0"></label></div></section>
+<section><h2>İkinci 15 gün · Çalışma bilgileri</h2><div class="grid"><label>Fiilî çalışma günü<input id="newActual" type="number" min="0" max="15" step="any" inputmode="decimal" value="0"></label><label>İş primi günü<input id="newPremium" type="number" min="0" max="15" step="any" inputmode="decimal" placeholder="Boşsa fiilî gün"></label><label>Normal mesai günü<input id="newOvertime" type="number" min="0" step="any" inputmode="decimal" value="0"></label><label>Bayram mesaisi günü<input id="newHoliday" type="number" min="0" step="any" inputmode="decimal" value="0"></label><label>Gece çalışması (saat)<input id="newNight" type="number" min="0" step="any" inputmode="decimal" value="0"></label></div></section>
+<section><details><summary>Mesai ve iş primi ayarları</summary><div class="grid"><label>Günlük çalışma saati<input id="hours" type="number" min="0.1" step="any" inputmode="decimal" value="7.5"></label><label>Normal mesai katsayısı<input id="overtimeFactor" type="number" min="0" step="any" inputmode="decimal" value="1.7"></label><label>Bayram mesaisi katsayısı<input id="holidayFactor" type="number" min="0" step="any" inputmode="decimal" value="2"></label><label>Gece zammı (%)<input id="nightRate" type="number" min="0" step="any" inputmode="decimal" value="8"></label><label>İş primi (%)<input id="premiumRate" type="number" min="0" step="any" inputmode="decimal" value="9"></label></div></details></section>
+<section>
+<h2>Sosyal yardımlar ve hizmet zammı</h2>
+<div class="grid">
+<label>Hizmet yılı<input id="serviceYears" type="number" min="0" max="60" step="1" inputmode="numeric" value="0"></label>
+</div>
+<dl>
+<div><dt>Giyim yardımı</dt><dd>292,40 ₺</dd></div>
+<div><dt>Sosyal yardım</dt><dd>5.514,05 ₺</dd></div>
+<div><dt>Hizmet zammı birimi</dt><dd>26,16 ₺ / yıl</dd></div>
+</dl>
+<p class="hint">KÇP açıklanana kadar geçerli sabit tutarlar.</p>
+</section>
+<section><details><summary>Kesinti varsayımları</summary>
+<p class="hint">Yardımlar vergi ve prim matrahı için iki döneme eşit paylaştırılır. Ocak ödemesi için asgari ücret istisnası toplam kesintiye bir kez uygulanır. İşyerindeki uygulamaya göre aşağıdaki tutarları düzenleyebilirsin.</p>
+<div class="grid">
+<label>SGK işçi payı (%)<input id="sgkRate" type="number" min="0" max="100" step="any" inputmode="decimal" value="14"></label>
+<label>İşsizlik primi (%)<input id="unemploymentRate" type="number" min="0" max="100" step="any" inputmode="decimal" value="1"></label>
+<label>Ocak gelir vergisi istisnası (₺)<input id="exemption" type="number" min="0" step="any" inputmode="decimal" value="5478.17"></label>
+<label>Damga vergisi istisnasına esas brüt (₺)<input id="stampMinimum" type="number" min="0" step="any" inputmode="decimal" value="42966"></label>
+<label>Sendika aidatı katsayısı (gün)<input id="unionFactor" type="number" min="0" step="any" inputmode="decimal" value="0.5"></label>
+<label>Diğer kesintiler, varsa (₺)<input id="other" type="number" min="0" step="any" inputmode="decimal" value="0"></label>
+</div>
+</details></section>
+<section aria-labelledby="results"><h2 id="results">Hesap sonucu</h2><p class="hint" id="status" role="status"></p>
+<dl>
+<div><dt>Birikimli enflasyon</dt><dd id="inflation">—</dd></div>
+<div><dt>Zamlı günlük brüt</dt><dd id="raised">—</dd></div>
+<div><dt>İlk 15 gün ek kazanç (brüt)</dt><dd id="oldExtras">—</dd></div><div><dt>İlk 15 gün toplam brüt</dt><dd id="oldGross">—</dd></div>
+<div><dt>İkinci 15 gün ek kazanç (brüt)</dt><dd id="newExtras">—</dd></div><div><dt>İkinci 15 gün toplam brüt</dt><dd id="newGross">—</dd></div>
+<div><dt>Hizmet zammı (brüt)</dt><dd id="service">—</dd></div>
+<div><dt>Sosyal yardımlar ve hizmet zammı toplamı</dt><dd id="allowances">—</dd></div>
+<div class="total"><dt>Toplam brüt</dt><dd id="gross">—</dd></div>
+<div><dt>İlk 15 gün vergi matrahı</dt><dd id="baseOld">—</dd></div>
+<div><dt>İkinci 15 gün vergi matrahı</dt><dd id="baseNew">—</dd></div>
+<div><dt>SGK ve işsizlik primi toplamı</dt><dd id="premiums">—</dd></div>
+<div><dt>Sendika aidatı</dt><dd id="union">—</dd></div>
+<div><dt>Damga vergisi</dt><dd id="stamp">—</dd></div>
+<div><dt>İlk 15 gün gelir vergisi (%27)</dt><dd id="oldTax">—</dd></div>
+<div><dt>İkinci 15 gün gelir vergisi (%15)</dt><dd id="newTax">—</dd></div>
+<div><dt>İstisna sonrası toplam gelir vergisi</dt><dd id="tax">—</dd></div>
+
+</dl></section>
+</main>
+<script>
+const field = id => document.getElementById(id);
+const months = ['aug', 'sep', 'oct', 'nov', 'dec'];
+const deductions = ['sgkRate', 'unemploymentRate', 'exemption', 'stampMinimum', 'unionFactor', 'other'];
+const workKeys = ['Actual', 'Overtime', 'Holiday', 'Night', 'Premium'];
+const workIds = ['old', 'new'].flatMap(period => workKeys.map(key => period + key));
+const settingIds = ['hours', 'overtimeFactor', 'holidayFactor', 'nightRate', 'premiumRate'];
+const outputIds = ['inflation','raised','oldExtras','newExtras','oldGross','newGross','service','allowances','gross','baseOld','baseNew','premiums','union','stamp','oldTax','newTax','tax','net'];
+const money = new Intl.NumberFormat('tr-TR', {style:'currency', currency:'TRY'});
+const percent = new Intl.NumberFormat('tr-TR', {style:'percent', maximumFractionDigits:4});
+const round = amount => Math.round((amount + Number.EPSILON) * 100) / 100;
+const valid = id => field(id).value !== '' && field(id).validity.valid && Number.isFinite(field(id).valueAsNumber);
+const amount = id => field(id).valueAsNumber;
+function extraGross(daily, [actual, overtime, holiday, night, premiumDays = actual], settings) {
+ return round(
+  round(daily * overtime * settings.overtimeFactor) +
+  round(daily * holiday * settings.holidayFactor) +
+  round(daily / settings.hours * night * settings.nightRate / 100) +
+  round(daily * premiumDays * settings.premiumRate / 100)
+ );
+}
+
+const fixedAllowances = {clothing: 292.40, social: 5514.05, serviceUnit: 26.16};
+
+function calculate(daily, rates, taxInputs, work, settings, serviceYears) {
+ const factor = rates.reduce((product, rate) => product * (1 + rate / 100), 1);
+ const raised = round(daily * factor);
+ const oldExtras = extraGross(daily, work.old, settings);
+ const newExtras = extraGross(raised, work.new, settings);
+ const oldGross = round(daily * 15 + oldExtras);
+ const newGross = round(raised * 15 + newExtras);
+ const service = round(serviceYears * fixedAllowances.serviceUnit);
+ const allowances = round(fixedAllowances.clothing + fixedAllowances.social + service);
+ const gross = round(oldGross + newGross + allowances);
+ const result = {inflation: factor - 1, raised, oldExtras, newExtras, oldGross, newGross, service, allowances, gross};
+ if (taxInputs) {
+  const {sgkRate, unemploymentRate, exemption, stampMinimum, unionFactor, other} = taxInputs;
+  const oldShare = round(allowances / 2);
+  const oldPay = round(oldGross + oldShare);
+  const newPay = round(gross - oldPay);
+  const premium = pay => round(round(pay * sgkRate / 100) + round(pay * unemploymentRate / 100));
+  const oldPremium = premium(oldPay);
+  const newPremium = premium(newPay);
+  const premiums = round(oldPremium + newPremium);
+  const oldUnion = round(daily * unionFactor / 2);
+  const newUnion = round(raised * unionFactor / 2);
+  const union = round(oldUnion + newUnion);
+  const baseOld = Math.max(0, round(oldPay - oldPremium - oldUnion));
+  const baseNew = Math.max(0, round(newPay - newPremium - newUnion));
+  const oldTax = round(baseOld * .27);
+  const newTax = round(baseNew * .15);
+  const tax = Math.max(0, round(oldTax + newTax - exemption));
+  const stamp = round(Math.max(0, gross - stampMinimum) * .00759);
+  Object.assign(result, {baseOld, baseNew, premiums, union, stamp, oldTax, newTax, tax,
+   net: round(gross - premiums - union - tax - stamp - other)});
+ }
+ return result;
+}
+function render() {
+ const december = field('dec');
+ const decemberPending = december.value === '' && !december.validity.badInput;
+ const ready = ['daily', ...months.slice(0, -1)].every(valid) && (decemberPending || valid('dec'));
+ const workReady = [...workIds, ...settingIds, 'serviceYears'].every(id => field(id).value === '' ? !field(id).validity.badInput : valid(id)) && amount('hours') > 0;
+ const netReady = deductions.every(valid);
+ const optional = id => field(id).value === '' ? 0 : amount(id);
+ const work = Object.fromEntries(['old','new'].map(period => [period, workKeys.map(key => {
+  const id = period + key;
+  return key === 'Premium' && field(id).value === '' ? optional(period + 'Actual') : optional(id);
+ })]));
+ const settings = Object.fromEntries(settingIds.map(id => [id, optional(id)]));
+ const result = ready && workReady ? calculate(amount('daily'), months.map(optional), netReady ? Object.fromEntries(deductions.map(id => [id, amount(id)])) : null, work, settings, optional('serviceYears')) : {};
+ for (const id of outputIds) {
+  field(id).textContent = Number.isFinite(result[id])
+   ? (id === 'inflation' ? percent : money).format(result[id])
+   : '—';
+ }
+ field('status').textContent = !ready ? 'Günlük brüt ücreti ve geçerli enflasyon oranlarını gir.'
+  : !workReady ? 'Çalışma bilgilerini ve katsayıları kontrol et.' : !netReady ? 'Kesinti varsayımlarındaki tutarları kontrol et.' : decemberPending ? 'Geçici tahmin: Aralık TÜFE oranı açıklanana kadar %0 varsayıldı.' : 'Tahmini hesap, işyerinin bordro uygulamasına göre farklılık gösterebilir.';
+}
+for (const id of ['daily', ...months, ...deductions, ...workIds, ...settingIds, 'serviceYears']) field(id).addEventListener('input', render);
+const publishedRates = {aug: 1.84, sep: 1.84, oct: 2.58, nov: 1.11};
+const inflationMonths = Object.fromEntries(months.map((id, index) =>
+ [id, '2026-' + String(index + 8).padStart(2, '0')]));
+const editedRates = new Set();
+for (const id of months) field(id).addEventListener('input', () => editedRates.add(id));
+for (const [id, value] of Object.entries(publishedRates)) field(id).value = value;
+const inflationStatus = field('inflationStatus');
+const refreshButton = field('refreshInflation');
+
+async function refreshInflation() {
+ refreshButton.disabled = true;
+ inflationStatus.textContent = 'Güncel TÜFE verileri kontrol ediliyor.';
+ try {
+  const response = await fetch('https://zam.emrahgunay.site/api/inflation', {cache:'no-store'});
+  if (!response.ok) throw new Error('TÜFE verisi alınamadı');
+  const {veriler} = await response.json();
+  if (!Array.isArray(veriler)) throw new Error('TÜFE verisi geçersiz');
+  const rates = new Map(veriler.filter(row => row && typeof row.rate === 'number' &&
+   Number.isFinite(row.rate) && row.rate > -100).map(row => [row.period, row.rate]));
+  for (const [id, period] of Object.entries(inflationMonths)) {
+   if (rates.has(period) && !editedRates.has(id)) field(id).value = rates.get(period).toFixed(2);
+  }
+  inflationStatus.textContent = rates.has('2026-12')
+   ? 'TÜFE verileri güncellendi. Elle düzenlediğin oranlar korundu.'
+   : 'Yayımlanan TÜFE oranları dolduruldu. Aralık 2026 verisi bekleniyor.';
+ } catch {
+  inflationStatus.textContent = 'Canlı TÜFE bağlantısına ulaşılamadı. Dosyadaki TÜİK oranları kullanılıyor. Aralık oranı yayımlandığında kutuya elle girilebilir.';
+ } finally {
+  refreshButton.disabled = false;
+  render();
+ }
+}
+
+refreshButton.addEventListener('click', refreshInflation);
+render();
+refreshInflation();
+</script>
+</html>
