@@ -173,7 +173,7 @@ function calculate(){
  const day = $('dailyGross').value === ''
   ? gross / payDays
   : num('dailyGross') * (1 + num('raiseRate') / 100);
- if(hrs<=0||!Number.isFinite(gross)||!Number.isFinite(day)||day<0||$('dailyGross').validity.badInput){showTransportPreview();$('result').hidden=true;$('save').disabled=true;$('net').textContent='Hatalı giriş';$('status').textContent='Günlük çalışma saati pozitif, brüt ücretler ve zam oranı sıfır veya daha fazla olmalı';return;}
+ if(hrs<=0||!Number.isFinite(gross)||!Number.isFinite(day)||day<0||$('dailyGross').validity.badInput){showTransportPreview();$('result').hidden=true;$('net').textContent='Hatalı giriş';$('status').textContent='Günlük çalışma saati pozitif, brüt ücretler ve zam oranı sıfır veya daha fazla olmalı';return;}
  const overtime=round(num('overtime')*day*num('overtimeFactor'));
  const holiday=round(num('holiday')*day*num('holidayFactor'));
  const night=round(num('night')*day/hrs*num('nightRate')/100);
@@ -188,7 +188,7 @@ function calculate(){
  if (!taxes) {
   $('net').textContent = formatNet(0);
   $('result').hidden = true;
-  $('save').disabled = true;
+  
   $('status').textContent = 'Vergi hesabı için gerekli bilgiler eksik.';
   return;
  }
@@ -199,7 +199,7 @@ function calculate(){
  const net = round(employeeGross - deductions + transportNet + mealNet);
  showTransportPreview();
  $('result').hidden = false;
- $('save').disabled = false;
+ 
  $('period').textContent=periodLabel();$('net').textContent=formatNet(net);$('status').textContent='Tahmini hesaplama · Kesin bordro değildir';
  const grossEntries = num('raiseRate') > 0
   ? [['Temel brüt ücret',num('gross')],['Brüt zam tutarı',round(gross-num('gross'))],['Zamlı brüt ücret',gross]]
@@ -212,8 +212,27 @@ function calculate(){
 function storage(){try{return JSON.parse(localStorage.getItem('tse-maas-records')||'{}')}catch{return {}}}
 function showSaved(){const data=storage();const keys=Object.keys(data).sort().reverse();$('saved').innerHTML=keys.length?'':'<p class="muted">Henüz kayıt bulunmuyor.</p>';for(const key of keys){const line=document.createElement('div');line.className='saved-item';const name=document.createElement('span');name.textContent=key+' · '+fmt(data[key].net);const load=document.createElement('button');load.type='button';load.textContent='Aç';load.onclick=()=>{try{if(!data[key]||!data[key].values)throw new Error('Kayıt bilgisi eksik');restore(data[key].values);$('status').textContent=key+' kaydı açıldı · Tahmini hesaplama';$('result').scrollIntoView({behavior:'smooth',block:'start'});}catch(e){alert('Kayıt açılamadı: '+e.message);}};const del=document.createElement('button');del.textContent='Sil';del.className='del';del.onclick=()=>{if(confirm(key+' kaydı silinsin mi?')){const all=storage();delete all[key];localStorage.setItem('tse-maas-records',JSON.stringify(all));showSaved();calculate()}};line.append(name,load,del);$('saved').append(line)}}
 function periodLabel(){return months[num('month')]+' '+num('year');}
-$('calculate').onclick=()=>calculate();
-$('save').onclick=()=>{const result=calculate();if(!result)return;const all=storage(),key=periodLabel();all[key]={...result,values:snapshot()};try{localStorage.setItem('tse-maas-records',JSON.stringify(all));showSaved();alert(key+' kaydedildi.')}catch{alert('Bu tarayıcıda kayıt yapılamadı.')}};
+$('calculate').onclick = () => saveCurrentMonth(calculate());
+function saveCurrentMonth(result) {
+ const notice = $('saveMonthHelp');
+ if (!result || ids.some(id => !$(id).checkValidity())) {
+  notice.textContent = 'Geçerli bir hesap oluşunca bu ay otomatik kaydedilir.';
+  return;
+ }
+ try {
+  const all = storage();
+  const key = periodLabel();
+  all[key] = {...result, values: snapshot()};
+  localStorage.setItem('tse-maas-records', JSON.stringify(all));
+  showSaved();
+  notice.textContent = result.closingTaxBase === null
+   ? key + ' kaydedildi. Matrah aktarımı için devreden matrahı gir.'
+   : key + ' kaydedildi. Vergi matrahı sonraki aya taşınacak.';
+ } catch {
+  notice.textContent = 'Bu ay tarayıcıya kaydedilemedi.';
+ }
+}
+
 $('print').onclick=()=>{
   if($('result').hidden){alert('Önce maaşı hesaplayın.');return;}
   // Open a dedicated printable view: iOS Safari supports Share > Print / Save to Files.
@@ -283,6 +302,13 @@ for (const id of ['year', 'month']) {
 $('actualDays').addEventListener('input', syncPremiumDays);
 for (const id of ids) {
  $(id).addEventListener('input', calculate);
+ if (id !== 'month' && id !== 'year') {
+  $(id).addEventListener('change', () => saveCurrentMonth(calculate()));
+ } else {
+  $(id).addEventListener('input', () => {
+   $('saveMonthHelp').textContent = 'Bilgileri değiştirdiğinde geçerli hesap bu tarayıcıya otomatik kaydedilir.';
+  });
+ }
 }
 showSaved();
 calculate();
