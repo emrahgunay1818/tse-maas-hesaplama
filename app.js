@@ -15,10 +15,9 @@ const bundledTaxRules = {
     brackets: [[190000, 0.15], [400000, 0.20], [1500000, 0.27], [5300000, 0.35], [null, 0.40]] },
   2027: { minimum: 42966, employeePremiumRate: 0.15, stampRate: 0.00759, brackets: null }
 };
-let currentTaxRules = bundledTaxRules;
 const minimumByYear = { 2026: '33030', 2027: '42966' };
 function updateMinimumForYear() {
- const minimum = currentTaxRules[$('year').value]?.minimum;
+ const minimum = bundledTaxRules[$('year').value]?.minimum;
  if (minimum !== undefined) $('minimum').value = String(minimum);
 }
 updateMinimumForYear();
@@ -111,8 +110,28 @@ function taxAt(base, brackets) {
  return round(tax);
 }
 
+function previousTaxBaseForPeriod() {
+ const input = $('previousTaxBase');
+ if (input.validity.badInput) return null;
+ if (input.value !== '') {
+  const value = Number(input.value);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+ }
+ const month = num('month');
+ if (month === 0) return 0;
+ const prior = storage()[months[month - 1] + ' ' + num('year')]?.closingTaxBase;
+ return Number.isFinite(prior) && prior >= 0 ? prior : null;
+}
+
+function updateTaxBaseHint() {
+ const previous = previousTaxBaseForPeriod();
+ $('taxBaseCarry').textContent = previous === null
+  ? 'Önceki ayın kaydı yoksa bordrodaki devreden matrahı gir.'
+  : 'Hesapta kullanılan devreden matrah ' + fmt(previous);
+}
+
 function calculateTaxes(taxBase, employeeGross) {
- const rule = currentTaxRules[$('year').value];
+ const rule = bundledTaxRules[$('year').value];
  const automatic = $('taxMode').value === 'auto';
  $('taxRate').readOnly = $('taxCredit').readOnly = $('minimum').readOnly = automatic;
  if (!automatic) {
@@ -128,9 +147,8 @@ function calculateTaxes(taxBase, employeeGross) {
   return;
  }
  const month = num('month');
- const previousInput = $('previousTaxBase');
- const before = num('previousTaxBase');
- if (previousInput.validity.badInput || before < 0 || (month > 0 && previousInput.value === '')) {
+ const before = previousTaxBaseForPeriod();
+ if (before === null) {
   $('taxStatus').textContent = 'Önceki aylardan devreden kümülatif vergi matrahını gir.';
   return;
  }
@@ -147,37 +165,8 @@ function calculateTaxes(taxBase, employeeGross) {
  };
 }
 
-function validTaxRule(rule) {
- if (!rule || !Number.isFinite(rule.minimum) || rule.minimum <= 0 ||
-  ![rule.employeePremiumRate, rule.stampRate].every(rate => Number.isFinite(rate) && rate >= 0 && rate <= 1)) return false;
- if (rule.brackets === null) return true;
- if (!Array.isArray(rule.brackets) || !rule.brackets.length) return false;
- let lower = 0;
- return rule.brackets.every((pair, i) => {
-  if (!Array.isArray(pair) || pair.length !== 2) return false;
-  const [upper, rate] = pair;
-  if (!Number.isFinite(rate) || rate < 0 || rate > 1) return false;
-  if (i === rule.brackets.length - 1) return upper === null;
-  if (!Number.isFinite(upper) || upper <= lower) return false;
-  lower = upper;
-  return true;
- });
-}
-
-async function refreshTaxRules() {
- try {
-  const response = await fetch('https://zam.emrahgunay.site/api/payroll-tax', {cache:'no-store'});
-  if (!response.ok) return;
-  const data = await response.json();
-  const years = Object.entries(data.years ?? {}).filter(([year, rule]) => /^\d{4}$/.test(year) && validTaxRule(rule));
-  currentTaxRules = {...bundledTaxRules, ...Object.fromEntries(years)};
-  if ($('taxMode').value === 'auto') calculate();
- } catch {
-  // Keep the bundled verified values available offline.
- }
-}
-
 function calculate(){
+ updateTaxBaseHint();
  showMealPreview();
  const gross=grossWithRaise(),hrs=num('hoursPerDay');
  showRaisedGross(gross);
@@ -217,13 +206,14 @@ function calculate(){
   : [['Temel brüt ücret',gross]];
  const entries=[...grossEntries,['Normal mesai (brüt)',overtime],['Bayram mesaisi (brüt)',holiday],['Toplam mesai (brüt)',mesai],['Gece çalışma zammı',night],['İş primi',premium],['Giyim yardımı',num('clothing')],['Sosyal yardım',num('social')],['Hizmet zammı ('+num('serviceYears')+' yıl)',service],['Diğer brüt',num('otherGross')],['Çalışan brüt kazanç',employeeGross],['SGK prime esas tahmini kazanç',sgkBase],['İşçi sigorta primi',-insurance],['GSS işçi primi',-gss],['İşsizlik sigortası',-unemployment],['Sendika aidatı',-union],['Vergiye esas ücret',taxBase],['Gelir vergisi',-incomeTax],['Damga vergisi',-stamp],['Diğer kesinti',-num('otherDeduction')],['Kesintiler toplamı',-deductions],['Ulaşım yardımı (net)',transportNet],['Yemek yardımı (net)',mealNet],['NET MAAŞ',net]];
  $('rows').innerHTML=entries.map(([name,value],i)=>`<div class="line ${i===entries.length-1?'total':''}"><span>${name}</span><b>${fmt(value)}</b></div>`).join('');
- return net;
+ const before = previousTaxBaseForPeriod();
+ return {net, closingTaxBase: before === null ? null : round(before + Math.max(0, taxBase))};
 }
 function storage(){try{return JSON.parse(localStorage.getItem('tse-maas-records')||'{}')}catch{return {}}}
-function showSaved(){const data=storage();const keys=Object.keys(data).sort().reverse();$('saved').innerHTML=keys.length?'':'<p class="muted">Henüz kayıt bulunmuyor.</p>';for(const key of keys){const line=document.createElement('div');line.className='saved-item';const name=document.createElement('span');name.textContent=key+' · '+fmt(data[key].net);const load=document.createElement('button');load.type='button';load.textContent='Aç';load.onclick=()=>{try{if(!data[key]||!data[key].values)throw new Error('Kayıt bilgisi eksik');restore(data[key].values);$('status').textContent=key+' kaydı açıldı · Tahmini hesaplama';$('result').scrollIntoView({behavior:'smooth',block:'start'});}catch(e){alert('Kayıt açılamadı: '+e.message);}};const del=document.createElement('button');del.textContent='Sil';del.className='del';del.onclick=()=>{if(confirm(key+' kaydı silinsin mi?')){const all=storage();delete all[key];localStorage.setItem('tse-maas-records',JSON.stringify(all));showSaved()}};line.append(name,load,del);$('saved').append(line)}}
+function showSaved(){const data=storage();const keys=Object.keys(data).sort().reverse();$('saved').innerHTML=keys.length?'':'<p class="muted">Henüz kayıt bulunmuyor.</p>';for(const key of keys){const line=document.createElement('div');line.className='saved-item';const name=document.createElement('span');name.textContent=key+' · '+fmt(data[key].net);const load=document.createElement('button');load.type='button';load.textContent='Aç';load.onclick=()=>{try{if(!data[key]||!data[key].values)throw new Error('Kayıt bilgisi eksik');restore(data[key].values);$('status').textContent=key+' kaydı açıldı · Tahmini hesaplama';$('result').scrollIntoView({behavior:'smooth',block:'start'});}catch(e){alert('Kayıt açılamadı: '+e.message);}};const del=document.createElement('button');del.textContent='Sil';del.className='del';del.onclick=()=>{if(confirm(key+' kaydı silinsin mi?')){const all=storage();delete all[key];localStorage.setItem('tse-maas-records',JSON.stringify(all));showSaved();calculate()}};line.append(name,load,del);$('saved').append(line)}}
 function periodLabel(){return months[num('month')]+' '+num('year');}
 $('calculate').onclick=()=>calculate();
-$('save').onclick=()=>{const net=calculate();if(net===undefined)return;const all=storage(),key=periodLabel();all[key]={net,values:snapshot()};try{localStorage.setItem('tse-maas-records',JSON.stringify(all));showSaved();alert(key+' kaydedildi.')}catch{alert('Bu tarayıcıda kayıt yapılamadı.')}};
+$('save').onclick=()=>{const result=calculate();if(!result)return;const all=storage(),key=periodLabel();all[key]={...result,values:snapshot()};try{localStorage.setItem('tse-maas-records',JSON.stringify(all));showSaved();alert(key+' kaydedildi.')}catch{alert('Bu tarayıcıda kayıt yapılamadı.')}};
 $('print').onclick=()=>{
   if($('result').hidden){alert('Önce maaşı hesaplayın.');return;}
   // Open a dedicated printable view: iOS Safari supports Share > Print / Save to Files.
@@ -232,14 +222,70 @@ $('print').onclick=()=>{
   if(!w){window.print();return;}
   w.document.open();w.document.write(printable);w.document.close();w.focus();
 };
-$('year').addEventListener('input', updateMinimumForYear);
+const payrollSettingsKey = 'tse-maas-payroll-settings';
+const sharedPayrollFields = ['transportRate', 'mealRate', 'privateInsurance', 'disability',
+ 'premiumRate', 'overtimeFactor', 'holidayFactor', 'nightRate', 'hoursPerDay',
+ 'unionFactor', 'clothing', 'social', 'serviceUnit', 'otherGross', 'otherDeduction'];
+const manualTaxFields = ['minimum', 'taxRate', 'taxCredit'];
+let payrollSettings = {};
+try {
+ payrollSettings = JSON.parse(localStorage.getItem(payrollSettingsKey) || '{}') || {};
+} catch {
+ // Use defaults if local storage cannot be read.
+}
+
+function loadYearTaxSettings() {
+ updateMinimumForYear();
+ const saved = payrollSettings.taxByYear?.[$('year').value];
+ for (const id of manualTaxFields) {
+  if (typeof saved?.[id] === 'string') $(id).value = saved[id];
+  else if (id !== 'minimum' || !bundledTaxRules[$('year').value]) $(id).value = $(id).defaultValue;
+ }
+}
+
+for (const id of sharedPayrollFields) {
+ const value = payrollSettings.shared?.[id];
+ if (typeof value === 'string') $(id).value = value;
+}
+if (payrollSettings.taxMode === 'auto') $('taxMode').value = 'auto';
+loadYearTaxSettings();
+
+$('savePayrollSettings').onclick = () => {
+ const automatic = $('taxMode').value === 'auto';
+ const fields = automatic ? sharedPayrollFields : [...sharedPayrollFields, ...manualTaxFields];
+ const status = $('payrollSettingsStatus');
+ const invalid = fields.find(id => !$(id).checkValidity() || $(id).value === '');
+ if (invalid) {
+  status.textContent = 'Kaydetmeden önce boş veya geçersiz alanı düzelt.';
+  $(invalid).focus();
+  return;
+ }
+ const values = list => Object.fromEntries(list.map(id => [id, $(id).value]));
+ const taxByYear = {...payrollSettings.taxByYear};
+ if (!automatic) taxByYear[$('year').value] = values(manualTaxFields);
+ const settings = {shared: values(sharedPayrollFields), taxByYear, taxMode: $('taxMode').value};
+ try {
+  localStorage.setItem(payrollSettingsKey, JSON.stringify(settings));
+  payrollSettings = settings;
+  status.textContent = 'Ayarlar bu tarayıcıya kaydedildi.';
+ } catch {
+  status.textContent = 'Ayarlar kaydedilemedi.';
+ }
+};
+
+$('taxMode').addEventListener('input', () => {
+ if ($('taxMode').value === 'manual') loadYearTaxSettings();
+});
+$('year').addEventListener('input', loadYearTaxSettings);
+for (const id of ['year', 'month']) {
+ $(id).addEventListener('input', () => { $('previousTaxBase').value = ''; });
+}
 $('actualDays').addEventListener('input', syncPremiumDays);
 for (const id of ids) {
  $(id).addEventListener('input', calculate);
 }
 showSaved();
 calculate();
-refreshTaxRules();
 
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 
